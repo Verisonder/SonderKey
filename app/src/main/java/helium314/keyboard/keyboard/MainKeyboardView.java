@@ -964,6 +964,17 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         mIncognitoIcon.setAlpha(255); // Reset alpha
     }
 
+    @Override
+    protected void onVisibilityChanged(@NonNull final View changedView, final int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        // The emoji, clipboard, handwriting and touchpad panels hide this view rather than
+        // replacing the drawing view above it, so the outline has to be told.
+        // Can arrive from View's own constructor, before the field is set.
+        if (mAutopilotDebugDrawingPreview != null) {
+            mAutopilotDebugDrawingPreview.setKeyboardShown(isShown());
+        }
+    }
+
     /** Redraws after the expected letters have changed. */
     public void refreshAutopilotDebug() {
         mAutopilotDebugDrawingPreview.invalidateFromOutside();

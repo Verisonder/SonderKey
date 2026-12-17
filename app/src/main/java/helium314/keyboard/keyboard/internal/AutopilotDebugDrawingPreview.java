@@ -54,6 +54,9 @@ public final class AutopilotDebugDrawingPreview extends AbstractDrawingPreview {
     private final int[] mShapeLengths = new int[ALPHA_STEPS];
     private int mColor = 0xFF4CD964;
     private String mShape = SHAPE_RECT;
+    // False while the letters are covered by another panel (emoji, clipboard, ...). The drawing
+    // view sits above every panel, so without this the outline stayed on top of them.
+    private boolean mKeyboardShown = true;
 
     public AutopilotDebugDrawingPreview() {
         mPaint.setStyle(Paint.Style.STROKE);
@@ -89,7 +92,7 @@ public final class AutopilotDebugDrawingPreview extends AbstractDrawingPreview {
      * the dictionary's expectations move, which happens outside this class entirely.
      */
     public void invalidateFromOutside() {
-        if (!isPreviewEnabled()) return;
+        if (!isPreviewEnabled() || !mKeyboardShown) return;
         rebuild();
         invalidateDrawingView();
     }
@@ -187,6 +190,15 @@ public final class AutopilotDebugDrawingPreview extends AbstractDrawingPreview {
         mShapeLengths[step] = length + 4;
     }
 
+    /** Hides the outline while the letter keyboard is not on screen, and redraws it on return. */
+    public void setKeyboardShown(final boolean shown) {
+        if (mKeyboardShown == shown) return;
+        mKeyboardShown = shown;
+        if (!isPreviewEnabled()) return;
+        if (shown) rebuild();
+        invalidateDrawingView();
+    }
+
     @Override
     public void setKeyboardViewGeometry(@NonNull final int[] originCoords, final int width,
             final int height) {
@@ -210,7 +222,7 @@ public final class AutopilotDebugDrawingPreview extends AbstractDrawingPreview {
 
     @Override
     public void drawPreview(@NonNull final Canvas canvas) {
-        if (!isPreviewEnabled() || mKeyboard == null) return;
+        if (!isPreviewEnabled() || !mKeyboardShown || mKeyboard == null) return;
         final boolean filled = SHAPE_FILLED.equals(mShape);
         for (int step = 0; step < ALPHA_STEPS; step++) {
             final int length = mShapeLengths[step];
