@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """
-Builds the on-device language model release from SmolLM2-135M (Apache-2.0).
+Builds the on-device language model release from a SmolLM2 model (Apache-2.0); 360M since 6.0.1.
 
   - exports the model to ONNX without a key/value cache: inputs input_ids and attention_mask,
     output logits, so the phone runs one plain pass over the text before the cursor;
-  - quantises its weights to 8 bits;
+  - quantises its weights to 8 bits, one scale per output channel (one per tensor lost the top
+    word on half the test prompts with 135M);
   - writes the tokenizer as the plain-text file the app reads (see LmTokenizer.parse);
   - checks the quantised model against the original and writes samples for the tokenizer check.
 
-Usage: python export.py <out dir>
+Usage: python export.py <out dir> <hugging face repo> <file prefix>
+  e.g. python export.py out HuggingFaceTB/SmolLM2-360M smollm2-360m
 """
 import base64, hashlib, json, os, sys
 
@@ -19,8 +21,7 @@ from huggingface_hub import HfApi, hf_hub_download
 from onnxruntime.quantization import QuantType, quantize_dynamic
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-REPO = "HuggingFaceTB/SmolLM2-135M"
-out = sys.argv[1]
+out, REPO, NAME = sys.argv[1], sys.argv[2], sys.argv[3]
 os.makedirs(out, exist_ok=True)
 revision = HfApi().model_info(REPO).sha
 print("revision", revision)
@@ -51,8 +52,13 @@ with torch.no_grad():
                       "logits": {0: "batch", 1: "seq"}},
         opset_version=17, do_constant_folding=True, dynamo=False)
 
-int8 = os.path.join(out, "smollm2-135m-int8.onnx")
-quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8)
+int8 = os.path.join(out, f"{NAME}-int8.onnx")
+try:
+    quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8, per_channel=True)
+    print("quantised per channel")
+except Exception as e:  # older runtimes refuse per-channel for some ops: fall back, and say so
+    print("per-channel quantisation failed, falling back to per tensor:", e)
+    quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8)
 os.remove(fp32)
 for f in os.listdir(out):
     if f.endswith(".data") or f.endswith(".onnx.data"):
@@ -75,7 +81,7 @@ for t in vocab:
     assert not any(c in t for c in "\t\n"), repr(t)
 for a, b in merges:
     assert " " not in a and " " not in b and "\t" not in a + b and "\n" not in a + b, (a, b)
-with open(os.path.join(out, "smollm2-135m-tokenizer.txt"), "w", encoding="utf-8", newline="\n") as f:
+with open(os.path.join(out, f"{NAME}-tokenizer.txt"), "w", encoding="utf-8", newline="\n") as f:
     f.write(f"ignore_merges={int(ignore_merges)} split_digits={int(split_digits)}\n")
     f.write(f"V\t{len(vocab)}\n")
     for t, i in vocab.items():
@@ -137,7 +143,7 @@ with open(os.path.join(out, "notes.md"), "w", encoding="utf-8") as f:
     f.write(f"Source: [{REPO}](https://huggingface.co/{REPO}) at `{revision}`, Apache-2.0. "
             "Exported to ONNX without a key/value cache and quantised to 8 bits.\n\n")
     f.write("| File | Size | SHA-256 |\n|---|---|---|\n")
-    for name in ["smollm2-135m-int8.onnx", "smollm2-135m-tokenizer.txt"]:
+    for name in [f"{NAME}-int8.onnx", f"{NAME}-tokenizer.txt"]:
         path = os.path.join(out, name)
         f.write(f"| `{name}` | {os.path.getsize(path)} | `{sha(path)}` |\n")
     f.write(f"\nQuantised vs original, same next token: {agree}/{len(prompts)}\n\n```\n" + "\n".join(report) + "\n```\n")

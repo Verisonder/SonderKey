@@ -1,6 +1,6 @@
 name: Language model
 
-# Builds the on-device language model release (lm-smollm2-135m-en) from SmolLM2-135M, checks the
+# Builds the on-device language model release (lm-smollm2-360m-en) from SmolLM2-360M, checks the
 # app's tokenizer against the reference one, and publishes the files as a pre-release, so the app
 # downloads from this repository and never from a third party. Does nothing once the release
 # exists; delete it to rebuild.
@@ -20,7 +20,9 @@ jobs:
     permissions:
       contents: read
     env:
-      TAG: lm-smollm2-135m-en
+      TAG: lm-smollm2-360m-en
+      MODEL_REPO: HuggingFaceTB/SmolLM2-360M
+      NAME: smollm2-360m
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +51,7 @@ jobs:
         if: steps.existing.outputs.exists != '1'
         run: |
           set -o pipefail
-          python tools/lm/export.py out 2>&1 | tee export.log || {
+          python tools/lm/export.py out "$MODEL_REPO" "$NAME" 2>&1 | tee export.log || {
             tail -n 8 export.log | sed 's/^/::error title=export::/'
             exit 1
           }
@@ -62,7 +64,7 @@ jobs:
           ./kotlinc/bin/kotlinc app/src/main/java/helium314/keyboard/latin/lm/LmTokenizer.kt \
             app/src/main/java/helium314/keyboard/latin/lm/LmWords.kt tools/lm/TokenizerCheck.kt \
             -include-runtime -d check.jar
-          java -jar check.jar out/smollm2-135m-tokenizer.txt out/samples.txt
+          java -jar check.jar "out/$NAME-tokenizer.txt" out/samples.txt
 
       - name: Publish
         if: steps.existing.outputs.exists != '1'
@@ -73,8 +75,8 @@ jobs:
           ls -la out | sed 's/^/::notice title=files::/'
           publish() {
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-              --title "Language model: SmolLM2-135M (English)" --notes-file out/notes.md \
-              out/smollm2-135m-int8.onnx out/smollm2-135m-tokenizer.txt > publish.log 2>&1
+              --title "Language model: SmolLM2-360M (English)" --notes-file out/notes.md \
+              "out/$NAME-int8.onnx" "out/$NAME-tokenizer.txt" > publish.log 2>&1
           }
           if ! publish; then
             sed 's/^/::warning title=publish attempt 1::/' publish.log
